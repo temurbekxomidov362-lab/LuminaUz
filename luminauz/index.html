@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="LuminaUZ" />
+  <title>LuminaUZ 3.0 — Universal AI Vision</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --accent: #00e5a0;
+      --primary: #2563eb;
+      --purple: #7c3aed;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(255, 255, 255, 0.12);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: rgba(17, 24, 39, 0.96);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 19px;
+      font-weight: 800;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
+
+    .brand span { color: var(--accent); }
+
+    .header-btns { display: flex; gap: 6px; }
+
+    .pill {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .pill.lang { border-color: var(--accent); color: var(--accent); }
+    .pill.sos { background: rgba(239, 68, 68, 0.22); border-color: var(--danger); color: #fca5a5; }
+
+    /* Tap-Anywhere Camera Area */
+    .viewport {
+      position: relative;
+      flex: 1;
+      background: #000;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .tap-hint {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(7, 11, 20, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--muted);
+      z-index: 8;
+      pointer-events: none;
+    }
+
+    .cam-tools {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    .circle-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(7, 11, 20, 0.78);
+      border: 1px solid rgba(255,255,255,0.22);
+      color: #fff;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .circle-btn.on { border-color: var(--accent); color: var(--accent); }
+
+    .status-box {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      background: rgba(7, 11, 20, 0.88);
+      backdrop-filter: blur(10px);
+      border: 2px solid var(--accent);
+      border-radius: 16px;
+      padding: 14px 16px;
+      z-index: 9;
+      pointer-events: none;
+      max-height: 40%;
+      overflow-y: auto;
+    }
+
+    .status-box.danger { border-color: var(--danger); }
+
+    #statusMain {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1.3;
+    }
+
+    .status-box.danger #statusMain { color: #fca5a5; }
+
+    #statusSub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 5px;
+    }
+
+    /* Large Blind-Accessible Controls */
+    .controls {
+      background: var(--surface);
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .big-btn {
+      border: none;
+      border-radius: 16px;
+      padding: 18px 10px;
+      font-size: 16px;
+      font-weight: 800;
+      color: #fff;
+      cursor: pointer;
+      transition: transform 0.1s ease, opacity 0.2s ease;
+    }
+
+    .big-btn:active { transform: scale(0.97); }
+    .big-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .span-2 { grid-column: span 2; }
+    .btn-start { background: var(--primary); }
+    .btn-stop { background: var(--danger); }
+    .btn-ai { background: var(--purple); }
+    .btn-read { background: #059669; }
+
+    /* About Modal */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal-bg.open { display: flex; }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      max-width: 450px;
+      width: 100%;
+      line-height: 1.5;
+    }
+
+    .modal h2 { color: var(--accent); margin-bottom: 10px; font-size: 20px; }
+    .modal p { font-size: 13.5px; color: #cbd5e1; margin-bottom: 8px; }
+    .modal button {
+      margin-top: 10px;
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand"><div class="dot"></div>Lumina<span>UZ</span></div>
+    <div class="header-btns">
+      <button class="pill lang" id="langBtn">UZ</button>
+      <button class="pill" id="aboutBtn">About</button>
+      <button class="pill sos" id="sosBtn">SOS</button>
+    </div>
+  </header>
+
+  <main class="viewport" id="viewport">
+    <video id="camera" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <canvas id="workCanvas" style="display:none;"></canvas>
+
+    <div class="tap-hint" id="tapHint">Ekranga teging — AI tasvirlaydi</div>
+
+    <div class="cam-tools" id="camTools">
+      <button class="circle-btn" id="flipBtn" title="Flip camera">↻</button>
+      <button class="circle-btn" id="torchBtn" title="Flashlight">⚡</button>
+      <button class="circle-btn on" id="soundBtn" title="Sound">🔊</button>
+    </div>
+
+    <div class="status-box" id="statusBox" aria-live="polite">
+      <div id="statusMain">Boshlash uchun «Kamerani yoqish» tugmasini bosing</div>
+      <div id="statusSub">O'zbek, Rus va Ingliz tillarida tabiiy ovozli AI yordamchi</div>
+    </div>
+  </main>
+
+  <section class="controls">
+    <button id="toggleBtn" class="big-btn btn-start span-2">Kamerani yoqish</button>
+    <button id="sceneBtn" class="big-btn btn-ai" disabled>Atrofni tasvirla</button>
+    <button id="readBtn" class="big-btn btn-read" disabled>Matn / Pul o'qi</button>
+  </section>
+
+  <div class="modal-bg" id="aboutModal">
+    <div class="modal">
+      <h2>LuminaUZ 3.0</h2>
+      <p><strong>UZ:</strong> Ko'zi ojiz insonlar uchun bepul, 3 tilli (UZ/RU/EN) sun'iy intellekt ko'rish yordamchisi. Tabiiy neyrotarmoq ovozi, real vaqtda to'siq va devor sensori, hamda zina, yozuv va o'zbek so'mini aniqlovchi AI bilan jihozlangan.</p>
+      <p><strong>EN:</strong> LuminaUZ is a free, trilingual (Uzbek, Russian, English) AI vision assistant built for visually impaired users in Uzbekistan. It combines on-device obstacle & close-surface detection with Gemini Vision AI and natural Neural TTS voices.</p>
+      <p style="font-size:12px; color:#94a3b8;">Safety Notice: LuminaUZ is a supplementary assistive tool and does not replace a white cane or guide dog.</p>
+      <button id="closeAbout">Yopish / Close</button>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('camera');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const workCanvas = document.getElementById('workCanvas');
+    const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+    const viewport = document.getElementById('viewport');
+    const camTools = document.getElementById('camTools');
+    const tapHint = document.getElementById('tapHint');
+    const statusBox = document.getElementById('statusBox');
+    const statusMain = document.getElementById('statusMain');
+    const statusSub = document.getElementById('statusSub');
+    const toggleBtn = document.getElementById('toggleBtn');
+    const sceneBtn = document.getElementById('sceneBtn');
+    const readBtn = document.getElementById('readBtn');
+    const langBtn = document.getElementById('langBtn');
+    const soundBtn = document.getElementById('soundBtn');
+    const flipBtn = document.getElementById('flipBtn');
+    const torchBtn = document.getElementById('torchBtn');
+    const sosBtn = document.getElementById('sosBtn');
+    const aboutBtn = document.getElementById('aboutBtn');
+    const aboutModal = document.getElementById('aboutModal');
+    const closeAbout = document.getElementById('closeAbout');
+
+    const LANG_ORDER = ['uz', 'ru', 'en'];
+    let lang = 'uz';
+    let model = null;
+    let stream = null;
+    let isRunning = false;
+    let isBusyAI = false;
+    let soundOn = true;
+    let facingMode = 'environment';
+    let torchOn = false;
+    let detectTimer = null;
+    let wallStreak = 0;
+    let lastAlertTime = 0;
+    let lastAlertText = '';
+    let audioCtx = null;
+
+    // Single reusable audio player + in-memory MP3 cache
+    const audioPlayer = new Audio();
+    const ttsCache = new Map();
+    const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+    const UI = {
+      uz: {
+        start: "Kamerani yoqish",
+        stop: "To'xtatish",
+        scene: "Atrofni tasvirla",
+        read: "Matn / Pul o'qi",
+        hint: "Ekranga teging — AI tasvirlaydi",
+        loading: "Kamera va AI yuklanmoqda...",
+        ready: "Tayyor! Atrof kuzatilmoqda",
+        scanning: "Kuzatilmoqda... Batafsil ma'lumot uchun ekranga teging",
+        stopped: "To'xtatildi",
+        analyzing: "Tahlil qilinmoqda...",
+        wallWarn: "Diqqat! Oldingizda devor yoki juda yaqin to'siq bor",
+        left: "Chapda", ahead: "Oldingizda", right: "O'ngda",
+        closeObj: (d, n) => `Diqqat! ${d} yaqinda ${n} bor`,
+        farObj: (d, n) => `${d} ${n} bor`,
+        langSelected: "O'zbek tili tanlandi",
+        sosSent: "Joylashuvingiz nusxalandi"
+      },
+      ru: {
+        start: "Включить камеру",
+        stop: "Остановить",
+        scene: "Описать вокруг",
+        read: "Текст / Деньги",
+        hint: "Нажмите на экран для описания",
+        loading: "Загрузка камеры и ИИ...",
+        ready: "Готово! Наблюдение активно",
+        scanning: "Сканирование... Нажмите на экран для подробностей",
+        stopped: "Остановлено",
+        analyzing: "Анализирую...",
+        wallWarn: "Осторожно! Впереди стена или очень близкое препятствие",
+        left: "Слева", ahead: "Впереди", right: "Справа",
+        closeObj: (d, n) => `Осторожно! ${d} близко ${n}`,
+        farObj: (d, n) => `${d} ${n}`,
+        langSelected: "Выбран русский язык",
+        sosSent: "Ваша геолокация скопирована"
+      },
+      en: {
+        start: "Start Camera",
+        stop: "Stop",
+        scene: "Describe Scene",
+        read: "Read Text / Cash",
+        hint: "Tap screen anywhere for AI description",
+        loading: "Loading camera and AI...",
+        ready: "Ready! Monitoring surroundings",
+        scanning: "Scanning... Tap screen for full AI description",
+        stopped: "Stopped",
+        analyzing: "Analyzing...",
+        wallWarn: "Caution! Wall or very close obstacle directly ahead",
+        left: "On your left", ahead: "Ahead", right: "On your right",
+        closeObj: (d, n) => `Caution! ${n} very close ${d.toLowerCase()}`,
+        farObj: (d, n) => `${d}: ${n}`,
+        langSelected: "English language selected",
+        sosSent: "Location link copied"
+      }
+    };
+
+    const DICT = {
+      uz: {
+        person: "odam", bicycle: "velosiped", car: "mashina", motorcycle: "mototsikl",
+        bus: "avtobus", truck: "yuk mashinasi", "traffic light": "svetofor",
+        "stop sign": "to'xtash belgisi", bench: "o'rindiq", dog: "it", cat: "mushuk",
+        chair: "stul", couch: "divan", bed: "karavot", "dining table": "stol",
+        bottle: "idish", cup: "chashka", laptop: "noutbuk", "cell phone": "telefon",
+        book: "kitob", backpack: "sumka", tv: "televizor", refrigerator: "muzlatkich",
+        "potted plant": "gul", suitcase: "chemodan", umbrella: "soyabon"
+      },
+      ru: {
+        person: "человек", bicycle: "велосипед", car: "машина", motorcycle: "мотоцикл",
+        bus: "автобус", truck: "грузовик", "traffic light": "светофор",
+        "stop sign": "знак стоп", bench: "скамейка", dog: "собака", cat: "кошка",
+        chair: "стул", couch: "диван", bed: "кровать", "dining table": "стол",
+        bottle: "бутылка", cup: "чашка", laptop: "ноутбук", "cell phone": "телефон",
+        book: "книга", backpack: "рюкзак", tv: "телевизор", refrigerator: "холодильник",
+        "potted plant": "растение", suitcase: "чемодан", umbrella: "зонт"
+      }
+    };
+
+    function labelOf(cls) {
+      if (lang === 'en') return cls;
+      return (DICT[lang] && DICT[lang][cls]) || cls;
+    }
+
+    function vibrate(p) {
+      if ('vibrate' in navigator) navigator.vibrate(p);
+    }
+
+    function playTone(freq = 560, duration = 0.09, type = 'sine') {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    // Unlock audio on Redmi Chrome & iOS Safari during first user tap
+    function unlockAudio() {
+      audioPlayer.src = SILENT_WAV;
+      audioPlayer.play().catch(() => {});
+      playTone(520, 0.06);
+    }
+
+    function playBase64Audio(b64) {
+      if (!soundOn || !b64) return;
+      audioPlayer.pause();
+      audioPlayer.src = `data:audio/mpeg;base64,${b64}`;
+      audioPlayer.play().catch(err => console.log('Audio play:', err));
+    }
+
+    // Neural TTS via our server (100% natural voice on Redmi, iPhone, Mac)
+    async function speakNeural(text, force = false) {
+      if (!soundOn || !text) return;
+      const now = Date.now();
+      if (!force) {
+        if (!audioPlayer.paused) return;
+        if (now - lastAlertTime < 3200) return;
+        if (text === lastAlertText && now - lastAlertTime < 6500) return;
+      }
+
+      lastAlertTime = now;
+      lastAlertText = text;
+      const cacheKey = `${lang}:${text}`;
+
+      try {
+        let blobUrl = ttsCache.get(cacheKey);
+        if (!blobUrl) {
+          const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, lang })
+          });
+          if (!res.ok) return;
+          const blob = await res.blob();
+          blobUrl = URL.createObjectURL(blob);
+          if (ttsCache.size > 40) ttsCache.clear();
+          ttsCache.set(cacheKey, blobUrl);
+        }
+        audioPlayer.pause();
+        audioPlayer.src = blobUrl;
+        await audioPlayer.play();
+      } catch (e) {
+        console.log('TTS err:', e);
+      }
+    }
+
+    function updateUI() {
+      const t = UI[lang];
+      langBtn.innerText = lang.toUpperCase();
+      tapHint.innerText = t.hint;
+      toggleBtn.innerText = isRunning ? t.stop : t.start;
+      sceneBtn.innerText = t.scene;
+      readBtn.innerText = t.read;
+    }
+
+    // Close-Surface / Wall Proximity Detector (center texture & brightness check)
+    function checkCloseWall() {
+      const size = 64;
+      workCanvas.width = size;
+      workCanvas.height = size;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      // Crop center 45% of camera frame
+      const sx = vw * 0.275, sy = vh * 0.275, sw = vw * 0.45, sh = vh * 0.45;
+      workCtx.drawImage(video, sx, sy, sw, sh, 0, 0, size, size);
+      const data = workCtx.getImageData(0, 0, size, size).data;
+
+      const gray = new Float32Array(size * size);
+      let lumSum = 0;
+      for (let i = 0; i < size * size; i++) {
+        const g = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+        gray[i] = g;
+        lumSum += g;
+      }
+      const meanLum = lumSum / (size * size);
+
+      // Compute average edge gradient
+      let edgeSum = 0;
+      let count = 0;
+      for (let y = 1; y < size - 1; y++) {
+        for (let x = 1; x < size - 1; x++) {
+          const idx = y * size + x;
+          const gx = Math.abs(gray[idx + 1] - gray[idx - 1]);
+          const gy = Math.abs(gray[idx + size] - gray[idx - size]);
+          edgeSum += (gx + gy);
+          count++;
+        }
+      }
+      const avgEdge = edgeSum / count;
+
+      // Low texture (flat wall/door close up) OR camera blocked/covered
+      return avgEdge < 6.2 || meanLum < 16;
+    }
+
+    function getDirAndDist(bbox, vw, vh) {
+      const [x, y, w, h] = bbox;
+      const cx = (x + w / 2) / vw;
+      const area = (w * h) / (vw * vh);
+      const t = UI[lang];
+      let dir = t.ahead;
+      if (cx < 0.34) dir = t.left;
+      else if (cx > 0.66) dir = t.right;
+      return { dir, isClose: area > 0.28 };
+    }
+
+    function drawBoxes(preds) {
+      if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      preds.forEach(p => {
+        const [x, y, w, h] = p.bbox;
+        const { isClose } = getDirAndDist(p.bbox, canvas.width, canvas.height);
+        const label = `${labelOf(p.class)} ${Math.round(p.score * 100)}%`;
+
+        ctx.strokeStyle = isClose ? '#ef4444' : '#00e5a0';
+        ctx.lineWidth = Math.max(3, canvas.width / 200);
+        ctx.strokeRect(x, y, w, h);
+
+        const fs = Math.max(15, canvas.width / 34);
+        ctx.font = `bold ${fs}px sans-serif`;
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = isClose ? '#ef4444' : '#00e5a0';
+        ctx.fillRect(x, Math.max(0, y - fs - 10), tw + 12, fs + 10);
+        ctx.fillStyle = '#070b14';
+        ctx.fillText(label, x + 6, Math.max(fs, y - 6));
+      });
+    }
+
+    async function detectLoop() {
+      if (!isRunning) return;
+      try {
+        if (!isBusyAI && video.readyState === 4 && video.videoWidth > 0 && model) {
+          const t = UI[lang];
+
+          // 1. Check close wall / flat blocking surface
+          if (checkCloseWall()) wallStreak++;
+          else wallStreak = 0;
+
+          if (wallStreak >= 3) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            statusBox.classList.add('danger');
+            statusMain.innerText = t.wallWarn;
+            statusSub.innerText = "Close-surface sensor";
+            vibrate([150, 70, 150]);
+            playTone(900, 0.14, 'triangle');
+            speakNeural(t.wallWarn);
+          } else {
+            // 2. Real-time object detection
+            const preds = (await model.detect(video)).filter(p => p.score >= 0.55);
+            drawBoxes(preds);
+
+            if (preds.length > 0) {
+              const top = preds[0];
+              const name = labelOf(top.class);
+              const { dir, isClose } = getDirAndDist(top.bbox, video.videoWidth, video.videoHeight);
+              const phrase = isClose ? t.closeObj(dir, name) : t.farObj(dir, name);
+
+              statusBox.classList.toggle('danger', isClose);
+              statusMain.innerText = phrase;
+              statusSub.innerText = `${Math.round(top.score * 100)}% • ${t.hint}`;
+
+              if (isClose) {
+                vibrate([120, 60, 120]);
+                playTone(840, 0.11, 'triangle');
+              }
+              speakNeural(phrase);
+            } else {
+              // NEVER falsely claim "Path is clear"
+              statusBox.classList.remove('danger');
+              statusMain.innerText = t.ready;
+              statusSub.innerText = t.scanning;
+            }
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+
+      if (isRunning) detectTimer = setTimeout(detectLoop, 450);
+    }
+
+    // Full Gemini Vision AI + Natural MP3 Voice (1 round-trip)
+    async function analyzeWithAI(mode = 'scene') {
+      if (!isRunning || isBusyAI || video.readyState !== 4) return;
+      isBusyAI = true;
+      sceneBtn.disabled = true;
+      readBtn.disabled = true;
+
+      const t = UI[lang];
+      statusBox.classList.remove('danger');
+      statusMain.innerText = t.analyzing;
+      statusSub.innerText = "Gemini Vision + Neural Voice...";
+      playTone(600, 0.08);
+      vibrate(40);
+
+      try {
+        const scale = Math.min(1, 768 / (video.videoWidth || 768));
+        workCanvas.width = Math.round(video.videoWidth * scale);
+        workCanvas.height = Math.round(video.videoHeight * scale);
+        workCtx.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
+        const base64 = workCanvas.toDataURL('image/jpeg', 0.78).split(',')[1];
+
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: base64, lang, mode })
+        });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.detail || 'Server error');
+
+        statusMain.innerText = data.text;
+        statusSub.innerText = "LuminaUZ Vision AI ✓";
+        playTone(760, 0.08);
+        vibrate(50);
+
+        if (data.audio) playBase64Audio(data.audio);
+        else speakNeural(data.text, true);
+      } catch (e) {
+        statusMain.innerText = "Xatolik: " + e.message;
+      } finally {
+        isBusyAI = false;
+        if (isRunning) {
+          sceneBtn.disabled = false;
+          readBtn.disabled = false;
+        }
+      }
+    }
+
+    async function startCamera() {
+      unlockAudio();
+      vibrate(40);
+      const t = UI[lang];
+      toggleBtn.disabled = true;
+      statusMain.innerText = t.loading;
+      statusSub.innerText = "...";
+
+      try {
+        if (stream) stream.getTracks().forEach(tr => tr.stop());
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        if (!model) model = await cocoSsd.load();
+
+        isRunning = true;
+        wallStreak = 0;
+        torchOn = false;
+        torchBtn.classList.remove('on');
+        toggleBtn.disabled = false;
+        toggleBtn.classList.remove('btn-start');
+        toggleBtn.classList.add('btn-stop');
+        sceneBtn.disabled = false;
+        readBtn.disabled = false;
+        updateUI();
+
+        statusMain.innerText = t.ready;
+        statusSub.innerText = t.scanning;
+        speakNeural(t.ready, true);
+        detectLoop();
+      } catch (e) {
+        toggleBtn.disabled = false;
+        statusMain.innerText = "Kamera ruxsati berilmadi";
+        statusSub.innerText = e.message;
+      }
+    }
+
+    function stopCamera() {
+      isRunning = false;
+      clearTimeout(detectTimer);
+      if (stream) {
+        stream.getTracks().forEach(tr => tr.stop());
+        stream = null;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      audioPlayer.pause();
+
+      toggleBtn.classList.remove('btn-stop');
+      toggleBtn.classList.add('btn-start');
+      sceneBtn.disabled = true;
+      readBtn.disabled = true;
+      statusBox.classList.remove('danger');
+      updateUI();
+      statusMain.innerText = UI[lang].stopped;
+      statusSub.innerText = "";
+      playTone(340, 0.08);
+    }
+
+    // Events
+    toggleBtn.onclick = () => isRunning ? stopCamera() : startCamera();
+    sceneBtn.onclick = () => analyzeWithAI('scene');
+    readBtn.onclick = () => analyzeWithAI('read');
+
+    // Tap anywhere on camera viewport to trigger AI scene description
+    viewport.onclick = (e) => {
+      if (camTools.contains(e.target)) return;
+      if (isRunning) analyzeWithAI('scene');
+    };
+
+    langBtn.onclick = () => {
+      unlockAudio();
+      const nextIdx = (LANG_ORDER.indexOf(lang) + 1) % LANG_ORDER.length;
+      lang = LANG_ORDER[nextIdx];
+      updateUI();
+      vibrate(30);
+      speakNeural(UI[lang].langSelected, true);
+    };
+
+    soundBtn.onclick = () => {
+      soundOn = !soundOn;
+      soundBtn.innerText = soundOn ? '🔊' : '🔇';
+      soundBtn.classList.toggle('on', soundOn);
+      if (!soundOn) audioPlayer.pause();
+      vibrate(25);
+    };
+
+    flipBtn.onclick = async () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      vibrate(30);
+      if (isRunning) await startCamera();
+    };
+
+    torchBtn.onclick = async () => {
+      if (!stream) return;
+      try {
+        torchOn = !torchOn;
+        await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] });
+        torchBtn.classList.toggle('on', torchOn);
+        vibrate(30);
+      } catch (e) {
+        playTone(260, 0.12);
+      }
+    };
+
+    sosBtn.onclick = () => {
+      vibrate([120, 50, 120]);
+      if (!('geolocation' in navigator)) return;
+      navigator.geolocation.getCurrentPosition(pos => {
+        const link = `https://maps.google.com/?q=${pos.coords.latitude},${pos.coords.longitude}`;
+        const msg = `SOS! LuminaUZ: ${link}`;
+        if (navigator.share) navigator.share({ title: 'LuminaUZ SOS', text: msg, url: link }).catch(() => {});
+        else if (navigator.clipboard) {
+          navigator.clipboard.writeText(msg);
+          statusMain.innerText = UI[lang].sosSent;
+          speakNeural(UI[lang].sosSent, true);
+        }
+      });
+    };
+
+    aboutBtn.onclick = () => aboutModal.classList.add('open');
+    closeAbout.onclick = () => aboutModal.classList.remove('open');
+    aboutModal.onclick = (e) => { if (e.target === aboutModal) aboutModal.classList.remove('open'); };
+
+    updateUI();
+  </script>
+</body>
+</html>
