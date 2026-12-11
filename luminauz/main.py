@@ -1,9 +1,12 @@
+import asyncio
 import base64
+import io
 import os
 import edge_tts
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
+from gtts import gTTS
 from pydantic import BaseModel
 
 app = FastAPI(title="LuminaUZ 3.0")
@@ -71,14 +74,30 @@ class AnalyzeRequest(BaseModel):
     mode: str = "scene"  # scene | read
 
 
+def gtts_fallback(text: str, lang: str) -> bytes:
+    buf = io.BytesIO()
+    try:
+        tts = gTTS(text=text, lang=lang)
+    except ValueError:
+        tts = gTTS(text=text, lang="tr" if lang == "uz" else "en")
+    tts.write_to_fp(buf)
+    return buf.getvalue()
+
+
 async def synthesize_mp3(text: str, lang: str) -> bytes:
     voice = VOICES.get(lang, VOICES["uz"])
-    communicate = edge_tts.Communicate(text, voice)
-    chunks = bytearray()
-    async for chunk in communicate.stream():
-        if chunk["type"] == "audio":
-            chunks.extend(chunk["data"])
-    return bytes(chunks)
+    try:
+        communicate = edge_tts.Communicate(text, voice)
+        chunks = bytearray()
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                chunks.extend(chunk["data"])
+        if len(chunks) > 0:
+            return bytes(chunks)
+    except Exception as e:
+        print("EDGE-TTS ERROR:", repr(e), flush=True)
+
+    return await asyncio.to_thread(gtts_fallback, text, lang)
 
 
 @app.get("/")
@@ -95,6 +114,7 @@ async def api_tts(req: TTSRequest):
         mp3_bytes = await synthesize_mp3(text, req.lang)
         return Response(content=mp3_bytes, media_type="audio/mpeg")
     except Exception as e:
+        print("TTS FINAL ERROR:", repr(e), flush=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -113,28 +133,41 @@ async def api_analyze(req: AnalyzeRequest):
     lang_prompts = PROMPTS.get(req.lang, PROMPTS["uz"])
     prompt = lang_prompts.get(req.mode, lang_prompts["scene"])
 
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-2.5-flash:generateContent?key={api_key}"
-    )
+    if api_key.startswith("AQ."):
+        url = (
+            "https://aiplatform.googleapis.com/v1/publishers/google/models/"
+            f"gemini-2.5-flash:generateContent?key={api_key}"
+        )
+    else:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.5-flash:generateContent?key={api_key}"
+        )
+
     payload = {
         "contents": [
             {
+                "role": "user",
                 "parts": [
                     {"text": prompt},
-                    {"inline_data": {"mime_type": "image/jpeg", "data": req.image}},
-                ]
+                    {"inlineData": {"mimeType": "image/jpeg", "data": req.image}},
+                ],
             }
         ],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 180},
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 200},
     }
 
     async with httpx.AsyncClient(timeout=25.0) as client:
         res = await client.post(url, json=payload)
+
+    try:
         data = res.json()
+    except Exception:
+        data = {}
 
     if res.status_code != 200:
-        err_msg = data.get("error", {}).get("message", "AI service error")
+        print("GEMINI ERROR:", res.status_code, res.text[:400], flush=True)
+        err_msg = data.get("error", {}).get("message", f"HTTP {res.status_code}")
         raise HTTPException(status_code=502, detail=err_msg)
 
     try:
@@ -150,7 +183,7 @@ async def api_analyze(req: AnalyzeRequest):
     try:
         mp3 = await synthesize_mp3(answer, req.lang)
         audio_b64 = base64.b64encode(mp3).decode("utf-8")
-    except Exception:
-        audio_b64 = ""
+    except Exception as e:
+        print("ANALYZE TTS ERROR:", repr(e), flush=True)
 
     return {"text": answer, "audio": audio_b64}
